@@ -6,11 +6,22 @@ public final class ClipboardStore: ObservableObject {
     public static let shared = ClipboardStore()
 
     @Published public private(set) var items: [ClipboardItem] = []
-    @Published public var maxHistoryCount: Int = 150
+    @Published public var maxHistoryCount: Int {
+        didSet {
+            guard maxHistoryCount != oldValue else { return }
+            defaults.set(maxHistoryCount, forKey: Self.maxHistoryKey)
+            enforceLimit()
+            save()
+        }
+    }
 
+    private static let maxHistoryKey = "pano_max_history"
     private let storageURL: URL
+    private let defaults: UserDefaults
+    /// Serial, so an older snapshot can never overwrite a newer one.
+    private let saveQueue = DispatchQueue(label: "com.halil.pano.save", qos: .utility)
 
-    public init() {
+    public convenience init() {
         let fileManager = FileManager.default
         let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let panoFolder = appSupport.appendingPathComponent("Pano", isDirectory: true)
@@ -19,8 +30,20 @@ public final class ClipboardStore: ObservableObject {
             try? fileManager.createDirectory(at: panoFolder, withIntermediateDirectories: true)
         }
 
-        self.storageURL = panoFolder.appendingPathComponent("history.json")
+        self.init(storageURL: panoFolder.appendingPathComponent("history.json"), defaults: .standard)
+    }
+
+    init(storageURL: URL, defaults: UserDefaults) {
+        self.storageURL = storageURL
+        self.defaults = defaults
+        let savedLimit = defaults.integer(forKey: ClipboardStore.maxHistoryKey)
+        self.maxHistoryCount = savedLimit > 0 ? savedLimit : 150
         load()
+    }
+
+    /// Waits for pending writes; called before the app quits.
+    public func flush() {
+        saveQueue.sync {}
     }
 
     public func add(item: ClipboardItem) {
@@ -32,6 +55,9 @@ public final class ClipboardStore: ObservableObject {
                 }
                 if let d1 = $0.imageData, let d2 = item.imageData {
                     return d1 == d2
+                }
+                if let p1 = $0.filePaths, let p2 = item.filePaths {
+                    return p1 == p2
                 }
             }
             return false
@@ -116,7 +142,7 @@ public final class ClipboardStore: ObservableObject {
         let itemsToSave = items
         let url = storageURL
 
-        Task.detached(priority: .background) {
+        saveQueue.async {
             do {
                 let encoder = JSONEncoder()
                 encoder.dateEncodingStrategy = .iso8601
@@ -137,6 +163,10 @@ public final class ClipboardStore: ObservableObject {
             self.items = try decoder.decode([ClipboardItem].self, from: data)
         } catch {
             print("Failed to load clipboard history: \(error)")
+            // Keep the unreadable file: the next copy would otherwise overwrite it with an empty history.
+            let backup = storageURL.deletingPathExtension()
+                .appendingPathExtension("bozuk-\(Int(Date().timeIntervalSince1970)).json")
+            try? FileManager.default.moveItem(at: storageURL, to: backup)
         }
     }
 }
