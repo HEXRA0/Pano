@@ -40,6 +40,15 @@ public final class ClipboardMonitor {
         isIgnoringNextChange = true
     }
 
+    /// True when the copied string is real text rather than empty or a lone URL
+    /// (browsers add the address when an image is copied).
+    nonisolated static func prefersText(_ string: String?) -> Bool {
+        guard let text = string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return false }
+        if text.contains(where: { $0.isWhitespace }) { return true }
+        let lowercased = text.lowercased()
+        return !["http://", "https://", "file://", "data:"].contains { lowercased.hasPrefix($0) }
+    }
+
     private func checkForChanges() {
         let currentCount = pasteboard.changeCount
         guard currentCount != lastChangeCount else { return }
@@ -59,8 +68,12 @@ public final class ClipboardMonitor {
             }
         }
 
-        // 1. Check for file URLs
-        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [URL], !urls.isEmpty {
+        // 1. Check for file URLs. Web links are also NSURLs, so restrict to real files;
+        // otherwise a copied link would be stored (and pasted back) as a broken file path.
+        if let urls = pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL], !urls.isEmpty {
             let paths = urls.map { $0.path }
             let preview = urls.map { $0.lastPathComponent }.joined(separator: ", ")
             let item = ClipboardItem(
@@ -72,8 +85,10 @@ public final class ClipboardMonitor {
             return
         }
 
-        // 2. Check for images (PNG, TIFF)
-        if let image = NSImage(pasteboard: pasteboard) {
+        // 2. Check for images (PNG, TIFF). Excel, Numbers and Word put a picture of the
+        // selection next to the text, so text wins unless it is only the image's own address.
+        if !Self.prefersText(pasteboard.string(forType: .string)),
+           let image = NSImage(pasteboard: pasteboard) {
             // Get PNG representation if possible
             if let tiffData = image.tiffRepresentation,
                let bitmap = NSBitmapImageRep(data: tiffData),

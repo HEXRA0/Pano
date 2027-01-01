@@ -86,9 +86,11 @@ public final class FloatingPanel: NSPanel {
                     onDeleteKey?()
                     return
                 }
-                // When search field is empty, plain Backspace deletes selected item
+                // When search field is empty, plain Backspace deletes selected item.
+                // Key repeats are ignored: holding Backspace to clear a search must not
+                // run on and delete history items.
                 if isSearchEmpty?() == true {
-                    onDeleteKey?()
+                    if !event.isARepeat { onDeleteKey?() }
                     return
                 }
             }

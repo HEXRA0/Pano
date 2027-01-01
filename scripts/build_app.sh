@@ -53,4 +53,7 @@ cat << 'EOF' > "$CONTENTS_DIR/Info.plist"
 EOF
 
 chmod +x "$MACOS_DIR/$APP_NAME"
+
+echo "🔏 Code signing app bundle..."
+codesign --force --deep -s - "$APP_DIR"
 echo "✅ Successfully built and packaged $APP_NAME.app!"

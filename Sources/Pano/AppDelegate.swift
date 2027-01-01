@@ -19,6 +19,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         ClipboardMonitor.shared.start()
     }
 
+    public func applicationWillTerminate(_ notification: Notification) {
+        ClipboardStore.shared.flush()
+    }
+
     private func setupWorkspaceObserver() {
         if let front = NSWorkspace.shared.frontmostApplication,
            front.bundleIdentifier != Bundle.main.bundleIdentifier {
